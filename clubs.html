@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Football Stats - Клубы</title>
+    <link rel="stylesheet" href="design.css">
+    <script src="data.js"></script>
+    <script src="navigation.js"></script>
+</head>
+<body>
+    <div id="profile-widget">
+        <div class="profile-btn" id="top-profile-btn" onclick="Navigation.navigateTo('profile.html')">
+            <div class="avatar-mini" id="widget-avatar">👤</div>
+            <span id="widget-name">Игрок</span>
+        </div>
+        <div class="msg-btn" onclick="Navigation.navigateTo('message.html')">
+            <span style="font-size:16px;">✉</span>
+            <div class="msg-badge" id="msg-badge" style="display:none;">0</div>
+        </div>
+    </div>
+
+    <div class="page active">
+        <div class="window">
+            <button class="back-btn" id="clubs-back-btn" style="display:none;" onclick="showMainMenu()">←</button>
+            
+            <div id="main-menu">
+                <div class="tab-switcher">
+                    <button class="tab-btn active" id="tab-clubs" onclick="switchTab('clubs')">Клубы</button>
+                    <button class="tab-btn" id="tab-leagues" onclick="switchTab('leagues')">Лиги</button>
+                </div>
+                
+                <div id="tab-content-clubs">
+                    <div id="global-clubs-quick"></div>
+                    <div class="slot" onclick="showAllClubs()">
+                        <div class="plus-icon">+</div>
+                        <div style="font-weight: 600; color: var(--primary);">Все глобальные клубы</div>
+                    </div>
+                </div>
+                
+                <div id="tab-content-leagues" style="display:none;">
+                    <div style="display:flex; gap:8px; margin-bottom:12px;">
+                        <button class="search-league-btn" style="flex:1; margin-bottom:0;" onclick="Navigation.navigateTo('league.html')">🔍 Поиск лиг</button>
+                        <button class="btn btn-success" style="padding:10px 16px; font-size:14px; display:flex; align-items:center; gap:6px;" onclick="Navigation.navigateTo('lmaker.html')">+ Создать лигу</button>
+                    </div>
+                    <div id="my-leagues-container" class="leagues-list"></div>
+                    <p id="no-leagues-msg" style="text-align:center;color:var(--text-light);display:none;">
+                        Вы пока не вступили ни в одну лигу.
+                    </p>
+                </div>
+            </div>
+            
+            <div id="all-clubs-view" style="display:none;">
+                <h2 style="text-align:center; margin-bottom:20px; font-weight:700;">Глобальные клубы</h2>
+                <div class="search-bar">
+                    <input type="text" id="club-search-input" placeholder="Поиск клуба..." oninput="renderGlobalClubsList()">
+                </div>
+                <div id="global-clubs-container" style="max-height:60vh; overflow-y:auto;"></div>
+                <div class="slot" onclick="openCreateGlobalClubModal()">
+                    <div class="plus-icon">+</div>
+                    <div style="font-weight:600;">Создать новый клуб</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="createGlobalClubModal" class="custom-modal-overlay">
+        <div class="custom-modal">
+            <h3>Создать глобальный клуб</h3>
+            <input type="text" id="gc-name" placeholder="Название клуба">
+            <label style="margin-top:12px;">Логотип:</label>
+            <input type="file" id="gc-logo" accept="image/*">
+            <label style="margin-top:14px;">Максимум игроков:</label>
+            <div style="display:flex; gap:10px; margin-top:8px; justify-content:center;">
+                <button class="toggle-btn active" id="gc-max-12" onclick="setGlobalClubMax(12)">12</button>
+                <button class="toggle-btn" id="gc-max-24" onclick="setGlobalClubMax(24)">24</button>
+                <button class="toggle-btn" id="gc-max-36" onclick="setGlobalClubMax(36)">36</button>
+            </div>
+            <div style="display:flex; gap:10px; margin-top:20px;">
+                <button class="btn" style="background:#e2e8f0; flex:1;" onclick="Navigation.closeModal('createGlobalClubModal')">Отмена</button>
+                <button class="btn btn-primary" style="flex:1;" onclick="confirmCreateGlobalClub()">Создать</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-alert" class="custom-modal-overlay">
+        <div class="custom-modal">
+            <h3 id="alert-title">Внимание</h3>
+            <p id="alert-message"></p>
+            <button class="btn btn-primary" style="width:100%;" onclick="Navigation.closeModal('modal-alert')">ОК</button>
+        </div>
+    </div>
+
+    <script>
+        let currentTab = 'clubs';
+        let globalClubMax = 12;
+        
+        function switchTab(tab) {
+            currentTab = tab;
+            document.getElementById('tab-clubs').classList.toggle('active', tab === 'clubs');
+            document.getElementById('tab-leagues').classList.toggle('active', tab === 'leagues');
+            document.getElementById('tab-content-clubs').style.display = tab === 'clubs' ? 'block' : 'none';
+            document.getElementById('tab-content-leagues').style.display = tab === 'leagues' ? 'block' : 'none';
+            
+            if (tab === 'leagues') renderMyLeagues();
+            if (tab === 'clubs') renderMainMenu();
+        }
+        
+        function showAllClubs() {
+            document.getElementById('main-menu').style.display = 'none';
+            document.getElementById('all-clubs-view').style.display = 'block';
+            document.getElementById('clubs-back-btn').style.display = 'flex';
+            renderGlobalClubsList();
+        }
+        
+        function showMainMenu() {
+            document.getElementById('main-menu').style.display = 'block';
+            document.getElementById('all-clubs-view').style.display = 'none';
+            document.getElementById('clubs-back-btn').style.display = 'none';
+            renderMainMenu();
+        }
+        
+        function renderMainMenu() {
+            const container = document.getElementById('global-clubs-quick');
+            if (!container) return;
+            
+            const userClubs = window.AppData.getUserClubs(window.AppData.activeUserEmail);
+            container.innerHTML = '';
+            
+            if (userClubs.length === 0) {
+                container.innerHTML = '<p style="color:var(--text-light);">Вы не состоите ни в одном клубе.</p>';
+            } else {
+                userClubs.forEach(c => {
+                    // Логотип клуба: картинка или плейсхолдер
+                    let clubLogoHtml = '';
+                    if (c.logo && c.logo.startsWith('data:image')) {
+                        clubLogoHtml = `<img src="${c.logo}" class="club-logo-mini" style="object-fit:cover;">`;
+                    } else {
+                        clubLogoHtml = `<img src="${c.logo || 'https://via.placeholder.com/44/3b82f6/ffffff?text='+c.name.charAt(0)}" class="club-logo-mini">`;
+                    }
+                    container.innerHTML += `
+                        <div class="slot filled" onclick="window.location.href='club-detail.html?id=${c.id}'">
+                            ${clubLogoHtml}
+                            <span style="font-weight:600;">${c.name}</span>
+                        </div>`;
+                });
+            }
+        }
+        
+        function renderGlobalClubsList() {
+            const search = document.getElementById('club-search-input')?.value?.toLowerCase() || '';
+            const container = document.getElementById('global-clubs-container');
+            if (!container) return;
+            
+            container.innerHTML = '';
+            
+            window.AppData.globalClubs
+                .filter(c => c.name.toLowerCase().includes(search))
+                .forEach(club => {
+                    let clubLogoHtml = '';
+                    if (club.logo && club.logo.startsWith('data:image')) {
+                        clubLogoHtml = `<img src="${club.logo}" class="club-logo-mini" style="object-fit:cover;">`;
+                    } else {
+                        clubLogoHtml = `<img src="${club.logo || 'https://via.placeholder.com/44/3b82f6/ffffff?text='+club.name.charAt(0)}" class="club-logo-mini">`;
+                    }
+                    container.innerHTML += `
+                        <div class="slot filled" onclick="window.location.href='club-detail.html?id=${club.id}'">
+                            <div style="display:flex;align-items:center;gap:12px;flex:1;">
+                                ${clubLogoHtml}
+                                <span style="font-weight:600;">${club.name}</span>
+                            </div>
+                            <span style="font-size:13px;color:var(--text-light);margin-right:8px;">${club.members.length}/${club.maxPlayers}</span>
+                        </div>`;
+                });
+        }
+        
+        function renderMyLeagues() {
+            const container = document.getElementById('my-leagues-container');
+            const noMsg = document.getElementById('no-leagues-msg');
+            if (!container) return;
+            
+            const myIds = window.AppData.getUserLeagueIds(window.AppData.activeUserEmail);
+            const myLeagues = window.AppData.testLeagues.filter(l => myIds.includes(l.id));
+            
+            container.innerHTML = '';
+            if (myLeagues.length === 0) {
+                noMsg.style.display = 'block';
+            } else {
+                noMsg.style.display = 'none';
+                myLeagues.forEach(league => {
+                    container.innerHTML += buildLeagueCardHTML(league);
+                });
+            }
+        }
+        
+        function buildLeagueCardHTML(league) {
+            const notifCount = window.AppData.getLeagueNotificationCount(league.id);
+            const notifBadge = notifCount > 0 ? `<div class="notification-badge">${notifCount}</div>` : '';
+            
+            // Фон карточки: шапка или градиент
+            let cardBg = 'linear-gradient(135deg, #1e293b 0%, #0f172a 50%, #1e3a5f 100%)';
+            if (league.bannerMode === 'image' && league.bannerImage && league.bannerImage.startsWith('data:image')) {
+                cardBg = `url('${league.bannerImage}') center/cover`;
+            } else if (league.bannerColor && league.bannerColor2) {
+                cardBg = `linear-gradient(135deg, ${league.bannerColor}, ${league.bannerColor2})`;
+            }
+            
+            // Логотип лиги: картинка или эмодзи
+            let logoHtml = league.logo;
+            if (league.logo && league.logo.startsWith('data:image')) {
+                logoHtml = `<img src="${league.logo}" style="width:64px;height:64px;border-radius:16px;object-fit:cover;">`;
+            }
+            
+            return `
+                <div class="league-card-horizontal" style="background:${cardBg};" onclick="window.location.href='league.html?id=${league.id}'">
+                    ${notifBadge}
+                    <div class="ll-logo" style="background:none;border:none;box-shadow:none;">${logoHtml}</div>
+                    <div class="ll-info">
+                        <div class="ll-name">${league.name}</div>
+                        <div class="ll-stats">
+                            <div class="ll-stat">
+                                <div class="ll-stat-num">${league.members}</div>
+                                <div class="ll-stat-label">участников</div>
+                            </div>
+                            <div class="ll-stat">
+                                <div class="ll-stat-num">${league.online}</div>
+                                <div class="ll-stat-label">онлайн</div>
+                            </div>
+                            <div class="ll-stat">
+                                <div class="ll-stat-num">${league.season}</div>
+                                <div class="ll-stat-label">сезон</div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="ll-socials">
+                        <button class="social-btn" onclick="event.stopPropagation();" title="Discord">🎮</button>
+                        <button class="social-btn" onclick="event.stopPropagation();" title="TikTok">🎵</button>
+                        <button class="social-btn" onclick="event.stopPropagation();" title="Telegram">📬</button>
+                    </div>
+                </div>`;
+        }
+        
+        function setGlobalClubMax(num) {
+            globalClubMax = num;
+            document.getElementById('gc-max-12').classList.toggle('active', num === 12);
+            document.getElementById('gc-max-24').classList.toggle('active', num === 24);
+            document.getElementById('gc-max-36').classList.toggle('active', num === 36);
+        }
+        
+        function openCreateGlobalClubModal() {
+            globalClubMax = 12;
+            document.getElementById('gc-max-12').classList.add('active');
+            document.getElementById('gc-max-24').classList.remove('active');
+            document.getElementById('gc-max-36').classList.remove('active');
+            document.getElementById('gc-name').value = '';
+            document.getElementById('gc-logo').value = '';
+            Navigation.openModal('createGlobalClubModal');
+        }
+        
+        function confirmCreateGlobalClub() {
+            const name = document.getElementById('gc-name').value.trim();
+            if (!name) {
+                Navigation.showAlert("Ошибка", "Введите название!");
+                return;
+            }
+            
+            const file = document.getElementById('gc-logo');
+            if (file.files && file.files[0]) {
+                const reader = new FileReader();
+                reader.onload = e => {
+                    createClubFinal(name, e.target.result);
+                };
+                reader.readAsDataURL(file.files[0]);
+            } else {
+                createClubFinal(name, '');
+            }
+        }
+        
+        function createClubFinal(name, logo) {
+            const newClub = {
+                id: Date.now(),
+                name,
+                logo,
+                maxPlayers: globalClubMax,
+                members: [{
+                    email: window.AppData.activeUserEmail,
+                    role: 'owner',
+                    stats: { goals: 0, assists: 0, games: 0, mvp: 0 }
+                }],
+                applications: [],
+                stats: { games: 0, wins: 0, losses: 0 },
+                hallOfFame: [],
+                refBlocked: false,
+                lastActivity: Date.now()
+            };
+            
+            window.AppData.globalClubs.push(newClub);
+            window.AppData.saveAll();
+            Navigation.closeModal('createGlobalClubModal');
+            renderGlobalClubsList();
+            Navigation.showAlert("Успешно", `Клуб "${name}" создан!`);
+        }
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            Navigation.init();
+            renderMainMenu();
+            setTimeout(() => {
+                if (document.getElementById('my-leagues-container')) {
+                    renderMyLeagues();
+                }
+            }, 100);
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Football Stats - Детали матча</title>
+    <link rel="stylesheet" href="design.css">
+    <script src="data.js"></script>
+    <script src="navigation.js"></script>
+</head>
+<body>
+    <div id="profile-widget">
+        <div class="profile-btn" id="top-profile-btn" onclick="Navigation.navigateTo('profile.html')">
+            <div class="avatar-mini" id="widget-avatar">👤</div>
+            <span id="widget-name">Игрок</span>
+        </div>
+        <div class="msg-btn" onclick="Navigation.navigateTo('message.html')">
+            <span style="font-size:16px;">✉</span>
+            <div class="msg-badge" id="msg-badge" style="display:none;">0</div>
+        </div>
+    </div>
+
+    <div class="page active">
+        <div class="window" style="max-width:640px;">
+            <button class="back-btn" onclick="goBackToLeague()">←</button>
+            <div id="match-detail-content"></div>
+        </div>
+    </div>
+
+    <div id="public-profile-modal" class="custom-modal-overlay">
+        <div class="custom-modal" style="max-width:500px; text-align:left;">
+            <div id="public-profile-content" style="max-height:70vh; overflow-y:auto;"></div>
+            <button class="btn" style="background:#e2e8f0; width:100%; margin-top:15px;" onclick="Navigation.closeModal('public-profile-modal')">Закрыть</button>
+        </div>
+    </div>
+
+    <div id="modal-alert" class="custom-modal-overlay">
+        <div class="custom-modal">
+            <h3 id="alert-title">Внимание</h3>
+            <p id="alert-message"></p>
+            <button class="btn btn-primary" style="width:100%;" onclick="Navigation.closeModal('modal-alert')">ОК</button>
+        </div>
+    </div>
+
+    <script>
+        let currentMatchId = null;
+        let currentLeagueId = null;
+        let matchTacticsTab = '1t';
+        let videoDB = null;
+        const VIDEOS_DB_NAME = 'football_videos_db';
+
+        function getUrlParam(param) { return new URLSearchParams(window.location.search).get(param); }
+        function goBackToLeague() { Navigation.goBack(); }
+
+        // Инициализация IndexedDB
+        function initVideoDB() {
+            return new Promise((resolve, reject) => {
+                const request = indexedDB.open(VIDEOS_DB_NAME, 1);
+                request.onerror = () => reject(request.error);
+                request.onsuccess = () => {
+                    videoDB = request.result;
+                    resolve();
+                };
+                request.onupgradeneeded = (event) => {
+                    const db = event.target.result;
+                    if (!db.objectStoreNames.contains('videos')) {
+                        db.createObjectStore('videos', { keyPath: 'id' });
+                    }
+                };
+            });
+        }
+
+        function getVideoFromDB(videoId) {
+            return new Promise((resolve, reject) => {
+                if (!videoDB) { reject('DB not initialized'); return; }
+                const tx = videoDB.transaction('videos', 'readonly');
+                const store = tx.objectStore('videos');
+                const request = store.get(videoId);
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+        }
+
+        async function initPage() {
+            await initVideoDB();
+            
+            const matchId = getUrlParam('id');
+            const leagueId = getUrlParam('league');
+            if (matchId) {
+                currentMatchId = parseInt(matchId);
+                currentLeagueId = leagueId ? parseInt(leagueId) : null;
+                matchTacticsTab = '1t';
+                renderMatchDetail();
+            } else {
+                document.getElementById('match-detail-content').innerHTML = '<p style="text-align:center; padding:40px; color:var(--text-light);">Матч не найден. Укажите ID матча в URL.</p>';
+            }
+        }
+
+        function findMatchById(id) {
+            const saved = localStorage.getItem('football_tracker_v4_custom_matches');
+            if (saved) {
+                const all = JSON.parse(saved);
+                for (const key in all) {
+                    if (Array.isArray(all[key])) {
+                        const m = all[key].find(x => x.id === id);
+                        if (m) return m;
+                    }
+                }
+            }
+            
+            if (window.AppData && window.AppData.testMatches) {
+                for (const key in window.AppData.testMatches) {
+                    if (Array.isArray(window.AppData.testMatches[key])) {
+                        const m = window.AppData.testMatches[key].find(x => x.id === id);
+                        if (m) return m;
+                    }
+                }
+            }
+            
+            return null;
+        }
+
+        function canEditMatch(m) {
+            const userClubs = window.AppData.getUserClubs(window.AppData.activeUserEmail);
+            for (const club of userClubs) {
+                if ((club.name === m.home.name || club.name === m.away.name) && window.AppData.isClubAdmin(club, window.AppData.activeUserEmail)) {
+                    return { can: true, side: club.name === m.home.name ? 'home' : 'away' };
+                }
+            }
+            const league = window.AppData.testLeagues.find(l => l.id === currentLeagueId);
+            if (league && league.participants?.some(p => p.email === window.AppData.activeUserEmail && (p.role === 'owner' || p.role === 'co-owner' || p.role === 'senior'))) {
+                return { can: true, side: 'home' };
+            }
+            return { can: false };
+        }
+
+        function getEmailByPlayerName(name) {
+            if (!name) return null;
+            const found = Object.keys(window.AppData.usersDatabase).find(e => window.AppData.usersDatabase[e].profile.name === name);
+            return found || null;
+        }
+
+        function fillPlayersWithRealNames(existingPlayers, count) {
+            const result = [];
+            for (let i = 0; i < count; i++) {
+                if (existingPlayers[i] && existingPlayers[i].trim() !== '') {
+                    result.push(existingPlayers[i]);
+                } else {
+                    result.push('?');
+                }
+            }
+            return result;
+        }
+
+        async function renderMatchDetail() {
+            const m = findMatchById(currentMatchId);
+            if (!m) { 
+                document.getElementById('match-detail-content').innerHTML = '<p style="text-align:center; padding:40px; color:var(--text-light);">Матч не найден.</p>'; 
+                return; 
+            }
+            
+            const container = document.getElementById('match-detail-content');
+            if (!container) return;
+
+            const homeColor = m.home.color || '#3b82f6';
+            const awayColor = m.away.color || '#ef4444';
+            const homeLogo = m.home.logo || 'https://via.placeholder.com/40/ffffff/000000?text=' + m.home.name.charAt(0);
+            const awayLogo = m.away.logo || 'https://via.placeholder.com/40/ffffff/000000?text=' + m.away.name.charAt(0);
+
+            let html = '';
+
+            const editCheck = canEditMatch(m);
+            if (editCheck.can) {
+                html += `<div style="text-align:right; margin-bottom:4px;"><a href="rezcm.html?id=${m.id}&league=${currentLeagueId}&side=${editCheck.side}" class="btn" style="background:#f1f5f9; padding:6px 12px; font-size:12px;">⚙ Настроить матч</a></div>`;
+            }
+
+            html += `
+                <div class="match-detail-header-slot">
+                    <div class="match-side left" style="background: linear-gradient(135deg, ${homeColor}, ${Navigation.adjustColor(homeColor, -30)});">
+                        <img src="${homeLogo}" alt="" onerror="this.style.display='none'">
+                        <span class="club-name">${m.home.name}</span>
+                    </div>
+                    <span class="match-score-left">${m.played ? m.home.goals : '0'}</span>
+                    <div class="match-center"><div class="match-divider-line"></div></div>
+                    <span class="match-score-right">${m.played ? m.away.goals : '0'}</span>
+                    <div class="match-side right" style="background: linear-gradient(135deg, ${awayColor}, ${Navigation.adjustColor(awayColor, -30)});">
+                        <img src="${awayLogo}" alt="" onerror="this.style.display='none'">
+                        <span class="club-name">${m.away.name}</span>
+                    </div>
+                </div>
+            `;
+
+            html += '<div style="padding:0 4px;">';
+
+            html += `
+                <div style="text-align:center; margin-bottom:16px; color:var(--text-light); font-size:14px;">
+                    📅 ${m.date} • 🕐 ${m.time}
+                    ${m.played ? ' • <span style="color:var(--success);font-weight:700;">Завершён</span>' : ' • <span style="color:var(--primary);font-weight:700;">Предстоит</span>'}
+                </div>
+            `;
+
+            html += '<div class="match-goals-section"><h4 style="margin-bottom:12px; color:var(--primary); text-align:center;">⏱ Хронология</h4>';
+            if (m.played && m.events && m.events.length > 0) {
+                html += '<div class="goals-columns">';
+                html += `<div class="goals-col"><h5 style="color:${homeColor};">${m.home.name}</h5>`;
+                const homeEvents = m.events.filter(e => e.side === 'home');
+                if (homeEvents.length === 0) html += '<p style="color:var(--text-light);font-size:12px;text-align:center;">Без событий</p>';
+                else homeEvents.forEach(e => {
+                    if (e.action === 'goal') html += `<div class="goal-row"><span class="goal-player" onclick="event.stopPropagation();goToPlayerProfile('${e.player}')" style="cursor:pointer;text-decoration:underline;">${e.player}</span><span class="goal-detail">⚽ Гол</span><span class="goal-half">${e.half}</span></div>`;
+                    else if (e.action === 'assist') html += `<div class="goal-row"><span class="goal-player" onclick="event.stopPropagation();goToPlayerProfile('${e.player}')" style="cursor:pointer;text-decoration:underline;">${e.player}</span><span class="goal-detail">🎯 Ассист</span><span class="goal-half">${e.half}</span></div>`;
+                });
+                html += `</div><div class="goals-col"><h5 style="color:${awayColor};">${m.away.name}</h5>`;
+                const awayEvents = m.events.filter(e => e.side === 'away');
+                if (awayEvents.length === 0) html += '<p style="color:var(--text-light);font-size:12px;text-align:center;">Без событий</p>';
+                else awayEvents.forEach(e => {
+                    if (e.action === 'goal') html += `<div class="goal-row"><span class="goal-player" onclick="event.stopPropagation();goToPlayerProfile('${e.player}')" style="cursor:pointer;text-decoration:underline;">${e.player}</span><span class="goal-detail">⚽ Гол</span><span class="goal-half">${e.half}</span></div>`;
+                    else if (e.action === 'assist') html += `<div class="goal-row"><span class="goal-player" onclick="event.stopPropagation();goToPlayerProfile('${e.player}')" style="cursor:pointer;text-decoration:underline;">${e.player}</span><span class="goal-detail">🎯 Ассист</span><span class="goal-half">${e.half}</span></div>`;
+                });
+                html += `</div></div>`;
+            } else if (m.played) html += '<p style="text-align:center; color:var(--text-light);">Нет данных о событиях.</p>';
+            else html += '<p style="text-align:center; color:var(--text-light);">Матч ещё не сыгран.</p>';
+            html += '</div>';
+
+            html += '<div class="info-box"><h4>💬 Комментарий</h4>';
+            ['home', 'away'].forEach(side => {
+                const info = m.info ? m.info[side] : null;
+                const sideColor = m[side].color || '#3b82f6';
+                if (info && info.text) {
+                    html += `<div class="comment-block" style="background: linear-gradient(135deg, ${sideColor}, ${Navigation.adjustColor(sideColor, -40)});"><div class="comment-avatar">${m[side].name.charAt(0)}</div><div style="flex:1;"><span style="font-size:11px; opacity:0.8;">${info.author} (${m[side].name})</span><p class="comment-text" style="font-size:16px; font-weight:700; margin-top:6px;">${info.text}</p></div></div>`;
+                } else {
+                    html += `<div class="comment-block" style="background: linear-gradient(135deg, ${sideColor}, ${Navigation.adjustColor(sideColor, -40)});"><div class="comment-avatar">${m[side].name.charAt(0)}</div><div style="flex:1;"><span style="font-size:11px; opacity:0.8;">${m[side].name}</span><p class="comment-text" style="font-size:16px; font-weight:700; margin-top:6px;">Нет комментариев</p></div></div>`;
+                }
+            });
+            html += '</div>';
+
+            // Секция с видео
+            html += '<div class="info-box"><h4>🎬 Record</h4>';
+            if (!m.records || m.records.length === 0) {
+                html += '<p style="color:var(--text-light);">Записей нет</p>';
+            } else {
+                html += '<div class="record-slider" id="video-container">';
+                html += '<p style="text-align:center;color:var(--text-light);">Загрузка видео...</p>';
+                html += '</div>';
+            }
+            html += '</div>';
+
+            html += '<div class="info-box"><h4>📊 Состав</h4>';
+            html += `<div class="tactics-tabs"><button class="tactics-tab ${matchTacticsTab==='1t'?'active':''}" onclick="matchTacticsTab='1t';renderMatchDetail();">1Т</button><button class="tactics-tab ${matchTacticsTab==='2t'?'active':''}" onclick="matchTacticsTab='2t';renderMatchDetail();">2Т</button></div>`;
+            html += '<div style="display:flex; gap:12px; flex-wrap:wrap;">';
+            html += buildFormationField(m, 'home', matchTacticsTab, homeColor);
+            html += buildFormationField(m, 'away', matchTacticsTab, awayColor);
+            html += '</div></div></div>';
+
+            container.innerHTML = html;
+            
+            // Загружаем видео после рендера
+            if (m.records && m.records.length > 0) {
+                loadVideos(m.records);
+            }
+        }
+
+        async function loadVideos(records) {
+            const container = document.getElementById('video-container');
+            if (!container) return;
+            
+            let videosHTML = '';
+            
+            for (let i = 0; i < records.length; i++) {
+                const videoId = records[i];
+                // Проверяем, не является ли запись старой base64 строкой
+                if (videoId.startsWith('data:video')) {
+                    videosHTML += `<div class="record-item" style="min-width:200px; background:#000;"><video src="${videoId}" controls style="width:100%;height:100%;object-fit:contain;"></video></div>`;
+                } else {
+                    try {
+                        const videoData = await getVideoFromDB(videoId);
+                        if (videoData && videoData.blob) {
+                            const url = URL.createObjectURL(videoData.blob);
+                            videosHTML += `<div class="record-item" style="min-width:200px; background:#000;"><video src="${url}" controls style="width:100%;height:100%;object-fit:contain;" preload="metadata"></video></div>`;
+                        } else {
+                            videosHTML += `<div class="record-item" style="min-width:200px; display:flex; align-items:center; justify-content:center; color:var(--text-light);">Видео не найдено</div>`;
+                        }
+                    } catch (e) {
+                        videosHTML += `<div class="record-item" style="min-width:200px; display:flex; align-items:center; justify-content:center; color:var(--danger);">Ошибка загрузки</div>`;
+                    }
+                }
+            }
+            
+            container.innerHTML = videosHTML || '<p style="color:var(--text-light);text-align:center;">Нет доступных видео</p>';
+        }
+
+        function buildFormationField(m, side, half, color) {
+            let rawPlayers = [];
+            if (m.lineups && m.lineups[half] && m.lineups[half][side]) {
+                rawPlayers = m.lineups[half][side];
+            } else if (m.lineups && m.lineups['1т'] && m.lineups['1т'][side] && half === '1t') {
+                rawPlayers = m.lineups['1т'][side];
+            } else if (m.lineups && m.lineups['2т'] && m.lineups['2т'][side] && half === '2t') {
+                rawPlayers = m.lineups['2т'][side];
+            }
+            
+            const players = fillPlayersWithRealNames(rawPlayers, 4);
+            const clubColor = color || m[side].color || '#3b82f6';
+            
+            let html = `<div style="flex:1; min-width:160px;"><div style="text-align:center;font-weight:700;font-size:14px;margin-bottom:6px;color:${clubColor};">${m[side].name}</div><div class="formation-field" style="position:relative; height:320px;">`;
+            
+            const positions = [
+                {top:'15%', left:'28%', num:1},
+                {top:'15%', left:'72%', num:2},
+                {top:'48%', left:'50%', num:3},
+                {top:'82%', left:'50%', num:4}
+            ];
+            
+            positions.forEach((pos, i) => {
+                const playerName = players[i] || '?';
+                const isValidPlayer = playerName && playerName !== '?' && playerName !== '???';
+                const clickHandler = isValidPlayer ? `onclick="goToPlayerProfile('${playerName}')"` : '';
+                const cursorStyle = isValidPlayer ? 'cursor:pointer;' : '';
+                
+                html += `<div class="player-position" style="top:${pos.top};left:${pos.left};${cursorStyle}" ${clickHandler}>
+                    <div class="player-circle" style="background:${clubColor};">${pos.num}</div>
+                    <div class="player-name-tag">${playerName}</div>
+                </div>`;
+            });
+            
+            html += '</div></div>';
+            return html;
+        }
+
+        function goToPlayerProfile(playerName) {
+            if (!playerName || playerName === '?' || playerName === '???') return;
+            const email = getEmailByPlayerName(playerName);
+            if (email) window.location.href = `profile.html?email=${encodeURIComponent(email)}`;
+            else Navigation.showAlert("Игрок не найден", `Профиль игрока "${playerName}" не существует в базе данных.`);
+        }
+
+        document.addEventListener('DOMContentLoaded', () => { Navigation.init(); initPage(); });
+    </script>
+</body>
+</html>

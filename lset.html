@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Football Stats - Настройки лиги</title>
+    <link rel="stylesheet" href="design.css">
+    <script src="data.js"></script>
+    <script src="navigation.js"></script>
+</head>
+<body>
+    <div id="profile-widget">
+        <div class="profile-btn" id="top-profile-btn" onclick="Navigation.navigateTo('profile.html')">
+            <div class="avatar-mini" id="widget-avatar">👤</div>
+            <span id="widget-name">Игрок</span>
+        </div>
+        <div class="msg-btn" onclick="Navigation.navigateTo('message.html')">
+            <span style="font-size:16px;">✉</span>
+            <div class="msg-badge" id="msg-badge" style="display:none;">0</div>
+        </div>
+    </div>
+
+    <div class="page active">
+        <div class="window" style="max-width:600px; padding-bottom: 100px;">
+            <button class="back-btn" onclick="Navigation.goBack()">←</button>
+            <h2 style="text-align:center; margin-bottom:24px; font-weight:700;">⚙ Настройки лиги</h2>
+            <div id="lset-content"></div>
+        </div>
+    </div>
+
+    <div id="role-modal" class="custom-modal-overlay">
+        <div class="custom-modal" style="max-width:400px; text-align:left;">
+            <h3 style="text-align:center; margin-bottom:12px;">Назначить роль</h3>
+            <div class="search-bar"><input type="text" id="role-member-search" placeholder="Поиск участника..." oninput="renderRoleMembersList()"></div>
+            <div id="role-members-list" style="max-height:250px; overflow-y:auto;"></div>
+            <button class="btn" style="background:#e2e8f0; width:100%; margin-top:8px;" onclick="Navigation.closeModal('role-modal')">Отмена</button>
+        </div>
+    </div>
+
+    <div id="edit-award-modal" class="custom-modal-overlay">
+        <div class="custom-modal" style="max-width:400px; text-align:left;">
+            <h3 style="text-align:center; margin-bottom:16px;">Редактировать награду</h3>
+            <input type="text" id="edit-award-name" class="auth-input" placeholder="Название награды">
+            <label style="margin-top:8px; display:block; font-weight:600; font-size:13px;">Изображение награды:</label>
+            <input type="file" id="edit-award-image" accept="image/*" style="margin-top:4px;">
+            <label style="margin-top:12px; display:block; font-weight:600; font-size:13px;">Тип награды:</label>
+            <div style="display:flex; gap:8px; margin-top:6px;">
+                <button class="toggle-btn active" id="edit-award-type-team" onclick="setEditAwardType('team')">🏆 Кубок</button>
+                <button class="toggle-btn" id="edit-award-type-individual" onclick="setEditAwardType('individual')">🥇 Индивидуальная</button>
+            </div>
+            <div style="display:flex; gap:10px; margin-top:16px;">
+                <button class="btn" style="background:#e2e8f0; flex:1;" onclick="Navigation.closeModal('edit-award-modal')">Отмена</button>
+                <button class="btn btn-success" style="flex:1;" onclick="saveAwardEdit()">Сохранить</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-alert" class="custom-modal-overlay">
+        <div class="custom-modal"><h3 id="alert-title">Внимание</h3><p id="alert-message"></p><button class="btn btn-primary" style="width:100%;" onclick="Navigation.closeModal('modal-alert')">ОК</button></div>
+    </div>
+
+    <script>
+        let currentLeagueId = null;
+        let editingAwardIndex = -1;
+        let editAwardType = 'team';
+        let leagueSettings = {};
+
+        function getUrlParam(p) { return new URLSearchParams(window.location.search).get(p); }
+
+        function loadLeagueData() {
+            const league = window.AppData.testLeagues.find(l => l.id === currentLeagueId);
+            if (!league) return;
+            leagueSettings = {
+                logo: league.logo || '',
+                bannerImage: league.bannerImage || '',
+                bannerColor: league.bannerColor || '#1e40af',
+                bannerColor2: league.bannerColor2 || '#3b82f6',
+                bannerMode: league.bannerMode || 'gradient',
+                name: league.name || '',
+                shortName: league.shortName || '',
+                minPlayers: league.minPlayers || 5,
+                maxPlayers: league.maxPlayers || 15,
+                maxClubs: league.maxClubs || 8,
+                awards: league.awards ? JSON.parse(JSON.stringify(league.awards)) : [],
+                bgColor: league.bgColor || '#f8fafc',
+                windowColor1: league.windowColor1 || '#3b82f6',
+                windowColor2: league.windowColor2 || '#8b5cf6',
+                bgImage: league.bgImage || ''
+            };
+        }
+
+        function saveLeagueData() {
+            const league = window.AppData.testLeagues.find(l => l.id === currentLeagueId);
+            if (!league) return;
+            league.logo = leagueSettings.logo;
+            league.bannerImage = leagueSettings.bannerImage;
+            league.bannerColor = leagueSettings.bannerColor;
+            league.bannerColor2 = leagueSettings.bannerColor2;
+            league.bannerMode = leagueSettings.bannerMode;
+            league.name = leagueSettings.name;
+            league.shortName = leagueSettings.shortName;
+            league.minPlayers = leagueSettings.minPlayers;
+            league.maxPlayers = leagueSettings.maxPlayers;
+            league.maxClubs = leagueSettings.maxClubs;
+            league.awards = leagueSettings.awards;
+            league.bgColor = leagueSettings.bgColor;
+            league.windowColor1 = leagueSettings.windowColor1;
+            league.windowColor2 = leagueSettings.windowColor2;
+            league.bgImage = leagueSettings.bgImage;
+            // Сохраняем в localStorage
+            const allCustomLeagues = JSON.parse(localStorage.getItem('football_tracker_v4_custom_leagues_data') || '{}');
+            const savedIds = JSON.parse(localStorage.getItem('football_tracker_v4_custom_league_ids') || '[]');
+            if (savedIds.includes(currentLeagueId)) {
+                const lean = {...league};
+                if (lean.logo && lean.logo.startsWith('data:')) lean.logo = '🏆';
+                if (lean.bannerImage && lean.bannerImage.startsWith('data:')) lean.bannerImage = '';
+                lean.awards = lean.awards.map(a => ({...a, image: a.image && a.image.startsWith('data:') ? '' : a.image}));
+                if (lean.bgImage && lean.bgImage.startsWith('data:')) lean.bgImage = '';
+                allCustomLeagues[currentLeagueId] = lean;
+                localStorage.setItem('football_tracker_v4_custom_leagues_data', JSON.stringify(allCustomLeagues));
+            }
+            // Сохраняем картинки в sessionStorage
+            if (leagueSettings.logo && leagueSettings.logo.startsWith('data:')) sessionStorage.setItem('league_logo_' + currentLeagueId, leagueSettings.logo);
+            if (leagueSettings.bannerImage && leagueSettings.bannerImage.startsWith('data:')) sessionStorage.setItem('league_banner_' + currentLeagueId, leagueSettings.bannerImage);
+            if (leagueSettings.bgImage && leagueSettings.bgImage.startsWith('data:')) sessionStorage.setItem('league_bg_' + currentLeagueId, leagueSettings.bgImage);
+            leagueSettings.awards.forEach((a, i) => { if (a.image && a.image.startsWith('data:')) sessionStorage.setItem('league_award_' + currentLeagueId + '_' + i, a.image); });
+        }
+
+        function initPage() {
+            const leagueId = getUrlParam('id');
+            if (!leagueId) { Navigation.showAlert("Ошибка", "Лига не найдена."); return; }
+            currentLeagueId = parseInt(leagueId);
+            loadLeagueData();
+            renderSettings();
+        }
+
+        function openRoleModal() { renderRoleMembersList(); Navigation.openModal('role-modal'); }
+        function renderRoleMembersList() {
+            const league = window.AppData.testLeagues.find(l => l.id === currentLeagueId);
+            if (!league || !league.participants) return;
+            const s = document.getElementById('role-member-search')?.value?.toLowerCase() || '';
+            const c = document.getElementById('role-members-list'); c.innerHTML = '';
+            const roleNames = { 'owner': 'Owner', 'co-owner': 'Co-Owner', 'senior': 'Senior Mod', 'junior': 'Junior Mod', 'member': 'Участник' };
+            league.participants.filter(p => { const u = window.AppData.usersDatabase[p.email]; return u && u.profile.name.toLowerCase().includes(s) && p.email !== window.AppData.activeUserEmail; }).forEach(p => {
+                const u = window.AppData.usersDatabase[p.email];
+                c.innerHTML += `<div style="padding:8px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;"><div style="display:flex;align-items:center;gap:8px;"><div class="avatar-mini" style="width:24px;height:24px;">${u.profile.photo?`<img src="${u.profile.photo}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">`:'👤'}</div><div><strong>${u.profile.name}</strong><br><small>${roleNames[p.role||'member']}</small></div></div><div style="display:flex;gap:4px;"><button class="btn" style="padding:4px 8px;font-size:10px;background:#e0f2fe;" onclick="setRole('${p.email}','junior')">Jr</button><button class="btn" style="padding:4px 8px;font-size:10px;background:#dbeafe;" onclick="setRole('${p.email}','senior')">Sr</button><button class="btn" style="padding:4px 8px;font-size:10px;background:#fef3c7;" onclick="setRole('${p.email}','co-owner')">Co</button><button class="btn btn-danger" style="padding:4px 8px;font-size:10px;" onclick="setRole('${p.email}','member')">↓</button></div></div>`;
+            });
+        }
+        function setRole(email, role) {
+            const league = window.AppData.testLeagues.find(l => l.id === currentLeagueId);
+            if (!league || !league.participants) return;
+            const p = league.participants.find(p => p.email === email);
+            if (p) p.role = role;
+            Navigation.closeModal('role-modal');
+            Navigation.showAlert("Готово", "Роль обновлена!");
+        }
+
+        function openEditAward(index) { editingAwardIndex=index; const a=leagueSettings.awards[index]; document.getElementById('edit-award-name').value=a.name; document.getElementById('edit-award-image').value=''; editAwardType=a.type; setEditAwardType(editAwardType); Navigation.openModal('edit-award-modal'); }
+        function setEditAwardType(type) { editAwardType=type; document.getElementById('edit-award-type-team').classList.toggle('active',type==='team'); document.getElementById('edit-award-type-individual').classList.toggle('active',type==='individual'); }
+        function saveAwardEdit() { const name=document.getElementById('edit-award-name').value.trim(); if(!name){Navigation.showAlert("Ошибка","Введите название!");return;} const file=document.getElementById('edit-award-image').files[0]; if(file){const r=new FileReader();r.onload=function(e){leagueSettings.awards[editingAwardIndex]={name,image:e.target.result,type:editAwardType};Navigation.closeModal('edit-award-modal');renderSettings();};r.readAsDataURL(file);}else{leagueSettings.awards[editingAwardIndex]={...leagueSettings.awards[editingAwardIndex],name,type:editAwardType};Navigation.closeModal('edit-award-modal');renderSettings();} }
+        function addNewAward() { leagueSettings.awards.push({name:'Новая награда',image:'',type:'team'}); renderSettings(); }
+        function removeAward(index) { leagueSettings.awards.splice(index,1); renderSettings(); }
+
+        function renderSettings() {
+            const c = document.getElementById('lset-content'); let h = '';
+            h+=`<div class="divider"><span>Логотип и шапка</span></div>`;
+            h+=`<div style="text-align:center;margin-bottom:12px;"><div style="width:70px;height:70px;border-radius:50%;background:#f1f5f9;border:2px dashed #cbd5e1;display:flex;align-items:center;justify-content:center;margin:0 auto;cursor:pointer;overflow:hidden;" onclick="document.getElementById('lset-logo-upload').click()">${leagueSettings.logo&&leagueSettings.logo.startsWith('data:')?`<img src="${leagueSettings.logo}" style="width:100%;height:100%;object-fit:cover;">`:'<span style="font-size:28px;color:#94a3b8;">+</span>'}</div><input type="file" id="lset-logo-upload" accept="image/*" style="display:none;" onchange="handleLsetLogo(event)"><p style="font-size:11px;color:var(--text-light);">Логотип</p></div>`;
+            h+=`<div style="display:flex;gap:8px;margin-bottom:8px;"><button class="toggle-btn ${leagueSettings.bannerMode==='gradient'?'active':''}" onclick="leagueSettings.bannerMode='gradient';renderSettings();">🎨 Градиент</button><button class="toggle-btn ${leagueSettings.bannerMode==='image'?'active':''}" onclick="leagueSettings.bannerMode='image';renderSettings();">🖼 Изображение</button></div>`;
+            if(leagueSettings.bannerMode==='gradient'){h+=`<div style="display:flex;gap:8px;margin-bottom:8px;"><input type="color" value="${leagueSettings.bannerColor}" onchange="leagueSettings.bannerColor=this.value;renderSettings();" style="width:50%;height:36px;"><input type="color" value="${leagueSettings.bannerColor2}" onchange="leagueSettings.bannerColor2=this.value;renderSettings();" style="width:50%;height:36px;"></div>`;}else{h+=`<div style="padding:10px;background:#f8fafc;border:2px dashed #cbd5e1;border-radius:10px;text-align:center;cursor:pointer;margin-bottom:8px;" onclick="document.getElementById('lset-banner-upload').click()">${leagueSettings.bannerImage&&leagueSettings.bannerImage.startsWith('data:')?`<img src="${leagueSettings.bannerImage}" style="max-width:100%;max-height:80px;border-radius:8px;">`:'Загрузить изображение'}</div><input type="file" id="lset-banner-upload" accept="image/*" style="display:none;" onchange="handleLsetBanner(event)">`;}
+            const bs=leagueSettings.bannerMode==='image'&&leagueSettings.bannerImage&&leagueSettings.bannerImage.startsWith('data:')?`background:url('${leagueSettings.bannerImage}')center/cover;`:`background:linear-gradient(135deg,${leagueSettings.bannerColor},${leagueSettings.bannerColor2});`;
+            h+=`<div style="${bs}height:50px;border-radius:10px;margin-bottom:16px;"></div>`;
+            h+=`<div class="divider"><span>Название</span></div>`;
+            h+=`<input type="text" class="auth-input" value="${leagueSettings.name.replace(/"/g,'&quot;')}" oninput="leagueSettings.name=this.value" placeholder="Название лиги">`;
+            h+=`<input type="text" class="auth-input" value="${leagueSettings.shortName}" oninput="leagueSettings.shortName=this.value.toUpperCase()" placeholder="Кратко (KPL)" maxlength="10">`;
+            h+=`<div class="divider"><span>Управление ролями</span></div>`;
+            h+=`<button class="btn btn-primary" style="width:100%;" onclick="openRoleModal()">👥 Назначить звания</button>`;
+            h+=`<div class="divider"><span>Цветовая схема</span></div>`;
+            h+=`<label style="font-size:12px;font-weight:600;">Фон лиги</label><input type="color" value="${leagueSettings.bgColor}" onchange="leagueSettings.bgColor=this.value;renderSettings();" style="width:100%;height:36px;margin-bottom:8px;">`;
+            h+=`<label style="font-size:12px;font-weight:600;">Цвет окон 1</label><input type="color" value="${leagueSettings.windowColor1}" onchange="leagueSettings.windowColor1=this.value;renderSettings();" style="width:100%;height:36px;margin-bottom:8px;">`;
+            h+=`<label style="font-size:12px;font-weight:600;">Цвет окон 2</label><input type="color" value="${leagueSettings.windowColor2}" onchange="leagueSettings.windowColor2=this.value;renderSettings();" style="width:100%;height:36px;margin-bottom:8px;">`;
+            h+=`<label style="font-size:12px;font-weight:600;">Фоновое изображение</label><div style="padding:10px;background:#f8fafc;border:2px dashed #cbd5e1;border-radius:10px;text-align:center;cursor:pointer;margin-bottom:8px;" onclick="document.getElementById('lset-bg-upload').click()">${leagueSettings.bgImage&&leagueSettings.bgImage.startsWith('data:')?`<img src="${leagueSettings.bgImage}" style="max-width:100%;max-height:80px;border-radius:8px;">`:'Загрузить фон'}</div><input type="file" id="lset-bg-upload" accept="image/*" style="display:none;" onchange="handleLsetBg(event)">`;
+            h+=`<div class="divider"><span>Состав и клубы</span></div>`;
+            h+=`<label style="font-size:12px;font-weight:600;">Мин/Макс игроков в клубе</label><div style="display:flex;gap:8px;"><input type="number" class="auth-input" value="${leagueSettings.minPlayers}" oninput="leagueSettings.minPlayers=parseInt(this.value)||1" min="1"><input type="number" class="auth-input" value="${leagueSettings.maxPlayers}" oninput="leagueSettings.maxPlayers=parseInt(this.value)||1" min="1"></div>`;
+            h+=`<label style="font-size:12px;font-weight:600;">Максимум клубов</label><input type="number" class="auth-input" value="${leagueSettings.maxClubs}" oninput="leagueSettings.maxClubs=parseInt(this.value)||2" min="2">`;
+            h+=`<div class="divider"><span>Награды (${leagueSettings.awards.length})</span></div>`;
+            h+=`<button class="btn btn-primary" style="width:100%;margin-bottom:8px;" onclick="addNewAward()">+ Добавить награду</button>`;
+            leagueSettings.awards.forEach((a,i)=>{h+=`<div style="display:flex;align-items:center;gap:8px;padding:8px;background:#f8fafc;border-radius:8px;margin-bottom:4px;"><div style="width:30px;height:30px;border-radius:50%;background:#f1f5f9;display:flex;align-items:center;justify-content:center;overflow:hidden;">${a.image&&a.image.startsWith('data:')?`<img src="${a.image}" style="width:100%;height:100%;object-fit:cover;">`:(a.type==='team'?'🏆':'🥇')}</div><div style="flex:1;"><strong style="font-size:12px;">${a.name}</strong><br><small>${a.type==='team'?'Кубок':'Индивидуальная'}</small></div><button class="btn" style="padding:4px 8px;font-size:10px;" onclick="openEditAward(${i})">✎</button><button class="btn btn-danger" style="padding:4px 8px;font-size:10px;" onclick="removeAward(${i})">✕</button></div>`;});
+            h+=`<button class="btn btn-success" style="width:100%;margin-top:16px;padding:12px;" onclick="confirmSettings()">✅ Сохранить настройки</button>`;
+            c.innerHTML = h;
+        }
+
+        function handleLsetLogo(event) { const f=event.target.files[0]; if(f){const r=new FileReader();r.onload=e=>{leagueSettings.logo=e.target.result;renderSettings();};r.readAsDataURL(f);} }
+        function handleLsetBanner(event) { const f=event.target.files[0]; if(f){const r=new FileReader();r.onload=e=>{leagueSettings.bannerImage=e.target.result;leagueSettings.bannerMode='image';renderSettings();};r.readAsDataURL(f);} }
+        function handleLsetBg(event) { const f=event.target.files[0]; if(f){const r=new FileReader();r.onload=e=>{leagueSettings.bgImage=e.target.result;renderSettings();};r.readAsDataURL(f);} }
+
+        function confirmSettings() {
+            saveLeagueData();
+            Navigation.showAlert("Сохранено", "Настройки лиги обновлены!");
+            setTimeout(() => { window.location.href = 'league.html?id=' + currentLeagueId; }, 1000);
+        }
+
+        document.addEventListener('DOMContentLoaded', () => { Navigation.init(); initPage(); });
+    </script>
+</body>
+</html>
